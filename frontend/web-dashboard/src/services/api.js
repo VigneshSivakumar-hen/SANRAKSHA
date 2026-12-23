@@ -8,6 +8,7 @@ const rawApiUrl = import.meta.env.VITE_API_URL || "";
 const API_ORIGIN =
   rawApiUrl && !rawApiUrl.startsWith("http") ? `https://${rawApiUrl}` : rawApiUrl;
 const BASE_URL = `${API_ORIGIN}/api`;
+const SATELLITE_REQUEST_TIMEOUT_MS = 60_000;
 
 async function handle(res) {
   if (!res.ok) {
@@ -36,10 +37,29 @@ export async function fetchHistory(locationId) {
   return handle(res);
 }
 
-
 export async function fetchSatelliteLatest(locationId) {
-  const res = await fetch(`${BASE_URL}/satellite/latest/${encodeURIComponent(locationId)}`);
-  return handle(res);
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(
+    () => controller.abort(),
+    SATELLITE_REQUEST_TIMEOUT_MS
+  );
+
+  try {
+    const res = await fetch(
+      `${BASE_URL}/satellite/latest/${encodeURIComponent(locationId)}`,
+      { signal: controller.signal }
+    );
+    return await handle(res);
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      throw new Error(
+        "Copernicus did not respond within 60 seconds. Risk monitoring is still available; try refreshing satellite data later."
+      );
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 }
 
 export function satelliteImageUrl(locationId, observation, cacheKey = "") {
